@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="id">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistem Absensi Guru</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    html {
+      height: 100%;
+    }
+    .camera-container {
+      position: relative;
+      width: 100%;
+      max-width: 400px;
+      margin: 0 auto;
+    }
+    video, canvas {
+      width: 100%;
+      border-radius: 12px;
+      transform: scaleX(-1);
+    }
+    .loading-spinner {
+      border: 3px solid #f3f4f6;
+      border-top: 3px solid #3b82f6;
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .toast {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: #1f2937;
+      color: white;
+      padding: 16px 24px;
+      border-radius: 8px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+      z-index: 1000;
+      animation: slideIn 0.3s ease-out;
+    }
+    @keyframes slideIn {
+      from {
+        transform: translateX(400px);
+        opacity: 0;
+      }
+      to {
+        transform: translateX(0);
+        opacity: 1;
+      }
+    }
+    .modal-backdrop {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+    }
+    .modal-content {
+      background: white;
+      padding: 24px;
+      border-radius: 12px;
+      max-width: 400px;
+      width: 90%;
+      max-height: 90%;
+      overflow-y: auto;
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+  <script src="/_sdk/element_sdk.js" type="text/javascript"></script>
+ </head>
+ <body>
+  <div id="app" class="min-h-full"></div>
+  <script>
+    // GANTI URL INI DENGAN URL APPS SCRIPT ANDA!
+    const BACKEND_URL = 'https://script.google.com/macros/s/AKfycbyDeGqX0F5ShXLLhGe-r_zf5quC5sygpIfnqyO4Imqy5JzgZ4i2aegz90PMdtgxZQIRpg/exec';
+    
+    const CONFIG = {
+      judul_aplikasi: "Sistem Absensi Guru",
+      nama_sekolah: "SMPS Kanaan Duri",
+      primary_color: "#3b82f6",
+      secondary_color: "#ffffff",
+      text_color: "#1f2937",
+      accent_color: "#10b981",
+      background_color: "#f3f4f6"
+    };
+
+    const DAFTAR_GURU = [
+      "Mr. Wilson", "Ms. Christy", "Ms. Russ", "Ms. Deasy", 
+      "Ms. Betseda", "Ms. Yenny", "Ms. Lina", "Ms. Melda", 
+      "Ms. Sofie", "Ms. Rut", "Ms. Pinta", "Ms. Tasya", 
+      "Ms. Ladyana", "Ms. Tika", "Ms. Ayu", "Ms. Okta", "Ms. Jessy"
+    ];
+
+    let currentPage = 'home';
+    let selectedGuru = null;
+    let allAbsensiData = [];
+    let stream = null;
+    let capturedPhoto = null;
+    let absensiForm = { tipe_absen: 'masuk', keterangan: 'hadir' };
+
+    async function loadAbsensiData() {
+      try {
+        const response = await fetch(BACKEND_URL);
+        const data = await response.json();
+        allAbsensiData = data.data || [];
+      } catch (error) {
+        console.error('Gagal memuat data:', error);
+      }
+    }
+
+    function renderHomePage() {
+      currentPage = 'home';
+      document.getElementById('app').innerHTML = `
+        <div style="background-color: ${CONFIG.background_color}; min-height: 100vh; padding: 20px;">
+          <div style="max-width: 600px; margin: 0 auto;">
+            <div style="background-color: ${CONFIG.secondary_color}; border-radius: 16px; padding: 32px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: center; margin-bottom: 24px;">
+              <h1 style="color: ${CONFIG.text_color}; font-size: 32px; margin: 0 0 8px 0; font-weight: 700;">${CONFIG.judul_aplikasi}</h1>
+              <p style="color: ${CONFIG.text_color}; font-size: 18px; margin: 0; opacity: 0.7;">${CONFIG.nama_sekolah}</p>
+            </div>
+            <div style="display: grid; gap: 16px;">
+              <button onclick="goToDaftarGuru()" style="background-color: ${CONFIG.primary_color}; color: white; padding: 20px; border-radius: 12px; border: none; font-size: 20px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                📋 Daftar Guru
+              </button>
+              <button onclick="goToRekaman()" style="background-color: ${CONFIG.primary_color}; color: white; padding: 20px; border-radius: 12px; border: none; font-size: 20px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                📊 Lihat Rekaman
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDaftarGuruPage() {
+      currentPage = 'daftar';
+      const guruList = DAFTAR_GURU.map(guru => `
+        <button onclick="selectGuru('${guru}')" style="background-color: ${CONFIG.secondary_color}; padding: 16px; border-radius: 12px; border: 2px solid ${CONFIG.primary_color}; font-size: 18px; font-weight: 500; cursor: pointer; text-align: left; color: ${CONFIG.text_color}; width: 100%;">
+          👤 ${guru}
+        </button>
+      `).join('');
+
+      document.getElementById('app').innerHTML = `
+        <div style="background-color: ${CONFIG.background_color}; min-height: 100vh; padding: 20px;">
+          <div style="max-width: 600px; margin: 0 auto;">
+            <button onclick="goToHome()" style="background-color: ${CONFIG.secondary_color}; color: ${CONFIG.text_color}; padding: 12px 20px; border-radius: 8px; border: none; cursor: pointer; margin-bottom: 20px;">← Kembali</button>
+            <div style="background-color: ${CONFIG.secondary_color}; border-radius: 16px; padding: 24px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+              <h2 style="color: ${CONFIG.text_color}; font-size: 24px; margin: 0 0 20px 0; font-weight: 700;">Pilih Nama Guru</h2>
+              <div style="display: grid; gap: 12px;">${guruList}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAbsensiPage() {
+      currentPage = 'absensi';
+      const now = new Date();
+      const tanggal = now.toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+      const waktu = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+      const sudahAbsenHariIni = allAbsensiData.some(data => {
+        const dataTanggal = new Date(data.tanggal).toDateString();
+        const hariIni = now.toDateString();
+        return data.nama_guru === selectedGuru && dataTanggal === hariIni && data.tipe_absen === absensiForm.tipe_absen;
+      });
+
+      document.getElementById('app').innerHTML = `
+        <div style="background-color: ${CONFIG.background_color}; min-height: 100vh; padding: 20px;">
+          <div style="max-width: 600px; margin: 0 auto;">
+            <button onclick="goToDaftarGuru()" style="background-color: ${CONFIG.secondary_color}; color: ${CONFIG.text_color}; padding: 12px 20px; border-radius: 8px; border: none; cursor: pointer; margin-bottom: 20px;">← Kembali</button>
+            <div style="background-color: ${CONFIG.secondary_color}; border-radius: 16px; padding: 24px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
+              <h2 style="color: ${CONFIG.text_color}; font-size: 24px; margin: 0 0 20px 0; font-weight: 700;">Form Absensi</h2>
+              
+              <div style="margin-bottom: 20px; padding: 16px; background-color: ${CONFIG.background_color}; border-radius: 8px;">
+                <p style="color: ${CONFIG.text_color}; font-size: 20px; margin: 0 0 8px 0; font-weight: 600;">👤 ${selectedGuru}</p>
+                <p style="color: ${CONFIG.text_color}; margin: 0 0 4px 0;">📅 ${tanggal}</p>
+                <p style="color: ${CONFIG.text_color}; margin: 0;">🕐 ${waktu}</p>
+              </div>
+
+              ${sudahAbsenHariIni ? `
+                <div style="background-color: #fef3c7; border-left: 4px solid #f59e0b; padding: 16px; border-radius: 8px; margin-bottom: 20px;">
+                  <p style="color: #92400e; margin: 0; font-weight: 600;">⚠️ Anda sudah melakukan absensi ${absensiForm.tipe_absen} hari ini</p>
+                </div>
+              ` : ''}
+
+              <div style="margin-bottom: 20px;">
+                <label style="color: ${CONFIG.text_color}; font-weight: 600; display: block; margin-bottom: 8px;">Jenis Absensi</label>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                  <button onclick="setTipeAbsen('masuk')" style="padding: 12px; border-radius: 8px; border: 2px solid ${absensiForm.tipe_absen === 'masuk' ? CONFIG.primary_color : '#d1d5db'}; background-color: ${absensiForm.tipe_absen === 'masuk' ? CONFIG.primary_color : CONFIG.secondary_color}; color: ${absensiForm.tipe_absen === 'masuk' ? 'white' : CONFIG.text_color}; cursor: pointer; font-weight: 600;">Jam Masuk</button>
+                  <button onclick="setTipeAbsen('keluar')" style="padding: 12px; border-radius: 8px; border: 2px solid ${absensiForm.tipe_absen === 'keluar' ? CONFIG.primary_color : '#d1d5db'}; background-color: ${absensiForm.tipe_absen === 'keluar' ? CONFIG.primary_color : CONFIG.secondary_color}; color: ${absensiForm.tipe_absen === 'keluar' ? 'white' : CONFIG.text_color}; cursor: pointer; font-weight: 600;">Jam Keluar</button>
+                </div>
+              </div>
+
+              <div style="margin-bottom: 20px;">
+                <label style="color: ${CONFIG.text_color}; font-weight: 600; display: block; margin-bottom: 8px;">Keterangan</label>
+                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;">
+                  <button onclick="setKeterangan('hadir')" style="padding: 12px; border-radius: 8px; border: 2px solid ${absensiForm.keterangan === 'hadir' ? CONFIG.accent_color : '#d1d5db'}; background-color: ${absensiForm.keterangan === 'hadir' ? CONFIG.accent_color : CONFIG.secondary_color}; color: ${absensiForm.keterangan === 'hadir' ? 'white' : CONFIG.text_color}; cursor: pointer; font-weight: 600;">✅ Hadir</button>
+                  <button onclick="setKeterangan('sakit')" style="padding: 12px; border-radius: 8px; border: 2px solid ${absensiForm.keterangan === 'sakit' ? CONFIG.accent_color : '#d1d5db'}; background-color: ${absensiForm.keterangan === 'sakit' ? CONFIG.accent_color : CONFIG.secondary_color}; color: ${absensiForm.keterangan === 'sakit' ? 'white' : CONFIG.text_color}; cursor: pointer; font-weight: 600;">🤒 Sakit</button>
+                  <button onclick="setKeterangan('izin')" style="padding: 12px; border-radius: 8px; border: 2px solid ${absensiForm.keterangan === 'izin' ? CONFIG.accent_color : '#d1d5db'}; background-color: ${absensiForm.keterangan === 'izin' ? CONFIG.accent_color : CONFIG.secondary_color}; color: ${absensiForm.keterangan === 'izin' ? 'white' : CONFIG.text_color}; cursor: pointer; font-weight: 600;">📝 Izin</button>
+                </div>
+              </div>
+
+              <div style="margin-bottom: 20px;">
+                <label style="color: ${CONFIG.text_color}; font-weight: 600; display: block; margin-bottom: 8px;">Foto Validasi</label>
+                <div class="camera-container">
+                  ${capturedPhoto ? `
+                    <img src="${capturedPhoto}" style="width: 100%; border-radius: 12px; margin-bottom: 12px;">
+                    <button onclick="retakePhoto()" style="width: 100%; background-color: #ef4444; color: white; padding: 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600;">🔄 Ambil Ulang Foto</button>
+                  ` : `
+                    <video id="video" autoplay playsinline style="display: none;"></video>
+                    <canvas id="canvas" style="display: none;"></canvas>
+                    <button onclick="startCamera()" id="start-camera-btn" style="width: 100%; background-color: ${CONFIG.primary_color}; color: white; padding: 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600;">📷 Buka Kamera</button>
+                    <button onclick="capturePhoto()" id="capture-btn" style="width: 100%; background-color: ${CONFIG.accent_color}; color: white; padding: 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; display: none;">📸 Ambil Foto</button>
+                  `}
+                </div>
+              </div>
+
+              <button onclick="kirimAbsensi()" id="submit-btn" style="width: 100%; background-color: ${CONFIG.primary_color}; color: white; padding: 16px; border-radius: 8px; border: none; cursor: pointer; font-weight: 700; opacity: ${capturedPhoto && !sudahAbsenHariIni ? '1' : '0.5'}; pointer-events: ${capturedPhoto && !sudahAbsenHariIni ? 'auto' : 'none'};">✉️ Kirim Absensi</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRekamanPage() {
+      currentPage = 'rekaman';
+      const sortedData = [...allAbsensiData].sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+
+      const rekamanList = sortedData.length > 0 ? sortedData.map(data => {
+        const tanggal = new Date(data.tanggal).toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+        return `
+          <div style="background-color: ${CONFIG.secondary_color}; border-radius: 12px; padding: 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); border-left: 4px solid ${CONFIG.primary_color};">
+            <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 12px;">
+              <div style="flex: 1;">
+                <h3 style="color: ${CONFIG.text_color}; font-size: 20px; margin: 0 0 8px 0; font-weight: 700;">${data.nama_guru}</h3>
+                <p style="color: ${CONFIG.text_color}; font-size: 14px; margin: 0 0 4px 0; opacity: 0.7;">📅 ${tanggal}</p>
+                <p style="color: ${CONFIG.text_color}; font-size: 14px; margin: 0 0 4px 0; opacity: 0.7;">🕐 ${data.waktu}</p>
+                <p style="color: ${CONFIG.text_color}; font-size: 14px; margin: 0 0 4px 0;"><strong>Jenis:</strong> ${data.tipe_absen === 'masuk' ? 'Jam Masuk' : 'Jam Keluar'}</p>
+                <p style="color: ${CONFIG.text_color}; font-size: 14px; margin: 0;"><strong>Keterangan:</strong> ${data.keterangan.charAt(0).toUpperCase() + data.keterangan.slice(1)}</p>
+              </div>
+              <button onclick="showDeleteConfirm('${data.id}')" style="background-color: #ef4444; color: white; padding: 8px 12px; border-radius: 6px; border: none; cursor: pointer; font-weight: 600;">🗑️ Hapus</button>
+            </div>
+            ${data.foto_base64 ? `
+              <div style="margin-top: 12px;">
+                <img src="${data.foto_base64}" style="width: 100%; max-width: 300px; border-radius: 8px; margin-bottom: 8px;">
+                <button onclick="downloadFoto('${data.foto_base64}', '${data.nama_guru}')" style="background-color: ${CONFIG.primary_color}; color: white; padding: 8px 16px; border-radius: 6px; border: none; cursor: pointer; font-weight: 600;">💾 Download Foto</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('') : `
+        <div style="background-color: ${CONFIG.secondary_color}; border-radius: 12px; padding: 32px; text-align: center;">
+          <p style="color: ${CONFIG.text_color}; font-size: 18px; margin: 0; opacity: 0.7;">Belum ada data absensi</p>
+        </div>
+      `;
+
+      document.getElementById('app').innerHTML = `
+        <div style="background-color: ${CONFIG.background_color}; min-height: 100vh; padding: 20px;">
+          <div style="max-width: 800px; margin: 0 auto;">
+            <div style="display: flex; gap: 12px; margin-bottom: 20px;">
+              <button onclick="goToHome()" style="background-color: ${CONFIG.secondary_color}; color: ${CONFIG.text_color}; padding: 12px 20px; border-radius: 8px; border: none; cursor: pointer;">← Kembali</button>
+              <button onclick="refreshData()" style="background-color: ${CONFIG.primary_color}; color: white; padding: 12px 20px; border-radius: 8px; border: none; cursor: pointer;">🔄 Refresh</button>
+            </div>
+            <div style="background-color: ${CONFIG.secondary_color}; border-radius: 16px; padding: 24px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 24px;">
+              <h2 style="color: ${CONFIG.text_color}; font-size: 24px; margin: 0 0 8px 0; font-weight: 700;">📊 Rekaman Absensi</h2>
+              <p style="color: ${CONFIG.text_color}; margin: 0; opacity: 0.7;">Total: ${allAbsensiData.length} data</p>
+            </div>
+            <div style="display: grid; gap: 16px;">${rekamanList}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function goToHome() {
+      selectedGuru = null;
+      capturedPhoto = null;
+      stopCamera();
+      renderHomePage();
+    }
+
+    function goToDaftarGuru() {
+      selectedGuru = null;
+      capturedPhoto = null;
+      stopCamera();
+      renderDaftarGuruPage();
+    }
+
+    async function goToRekaman() {
+      stopCamera();
+      await loadAbsensiData();
+      renderRekamanPage();
+    }
+
+    async function refreshData() {
+      showToast('Memuat data...');
+      await loadAbsensiData();
+      renderRekamanPage();
+    }
+
+    function selectGuru(nama) {
+      selectedGuru = nama;
+      capturedPhoto = null;
+      absensiForm = { tipe_absen: 'masuk', keterangan: 'hadir' };
+      renderAbsensiPage();
+    }
+
+    function setTipeAbsen(tipe) {
+      absensiForm.tipe_absen = tipe;
+      renderAbsensiPage();
+    }
+
+    function setKeterangan(keterangan) {
+      absensiForm.keterangan = keterangan;
+      renderAbsensiPage();
+    }
+
+    async function startCamera() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        const video = document.getElementById('video');
+        video.srcObject = stream;
+        video.style.display = 'block';
+        document.getElementById('start-camera-btn').style.display = 'none';
+        document.getElementById('capture-btn').style.display = 'block';
+      } catch (error) {
+        showToast('Gagal mengakses kamera');
+      }
+    }
+
+    function stopCamera() {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+    }
+
+    function capturePhoto() {
+      const video = document.getElementById('video');
+      const canvas = document.getElementById('canvas');
+      const context = canvas.getContext('2d');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      context.translate(canvas.width, 0);
+      context.scale(-1, 1);
+      context.drawImage(video, 0, 0);
+      capturedPhoto = canvas.toDataURL('image/jpeg', 0.8);
+      stopCamera();
+      renderAbsensiPage();
+    }
+
+    function retakePhoto() {
+      capturedPhoto = null;
+      renderAbsensiPage();
+    }
+
+    async function kirimAbsensi() {
+      if (!capturedPhoto) {
+        showToast('Silakan ambil foto terlebih dahulu');
+        return;
+      }
+
+      const now = new Date();
+      const sudahAbsenHariIni = allAbsensiData.some(data => {
+        const dataTanggal = new Date(data.tanggal).toDateString();
+        const hariIni = now.toDateString();
+        return data.nama_guru === selectedGuru && dataTanggal === hariIni && data.tipe_absen === absensiForm.tipe_absen;
+      });
+
+      if (sudahAbsenHariIni) {
+        showToast('Anda sudah melakukan absensi hari ini');
+        return;
+      }
+
+      const submitBtn = document.getElementById('submit-btn');
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<div class="loading-spinner" style="margin: 0 auto;"></div>';
+
+      const absensiData = {
+        nama_guru: selectedGuru,
+        tanggal: now.toISOString(),
+        waktu: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+        jam_absen: now.toLocaleTimeString('id-ID'),
+        tipe_absen: absensiForm.tipe_absen,
+        keterangan: absensiForm.keterangan,
+        foto_base64: capturedPhoto
+      };
+
+      try {
+        const response = await fetch(BACKEND_URL, {
+          method: 'POST',
+          body: JSON.stringify(absensiData)
+        });
+
+        const result = await response.json();
+        if (result.success) {
+          showToast('Absensi berhasil dikirim!');
+          await loadAbsensiData();
+          setTimeout(() => goToHome(), 1500);
+        } else {
+          showToast(result.message || 'Gagal mengirim absensi');
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = '✉️ Kirim Absensi';
+        }
+      } catch (error) {
+        showToast('Gagal terhubung ke server');
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '✉️ Kirim Absensi';
+      }
+    }
+
+    function showDeleteConfirm(id) {
+      const modal = document.createElement('div');
+      modal.className = 'modal-backdrop';
+      modal.innerHTML = `
+        <div class="modal-content">
+          <h3 style="color: ${CONFIG.text_color}; font-size: 22px; margin: 0 0 16px 0; font-weight: 700;">Konfirmasi Hapus</h3>
+          <p style="color: ${CONFIG.text_color}; margin: 0 0 16px 0;">Masukkan password untuk menghapus data:</p>
+          <input type="password" id="delete-password" placeholder="Password" style="width: 100%; padding: 12px; border: 2px solid #d1d5db; border-radius: 8px; margin-bottom: 16px; box-sizing: border-box;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+            <button onclick="closeDeleteModal()" style="background-color: #6b7280; color: white; padding: 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600;">Batal</button>
+            <button onclick="confirmDelete('${id}')" style="background-color: #ef4444; color: white; padding: 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600;">Hapus</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    function closeDeleteModal() {
+      const modal = document.querySelector('.modal-backdrop');
+      if (modal) modal.remove();
+    }
+
+    async function confirmDelete(id) {
+      const password = document.getElementById('delete-password').value;
+      if (password !== '12345678') {
+        showToast('Password salah!');
+        return;
+      }
+
+      try {
+        const response = await fetch(BACKEND_URL, {
+          method: 'POST',
+          body: JSON.stringify({ method: 'DELETE', id, password })
+        });
+
+        const result = await response.json();
+        if (result.success) {
+          showToast('Data berhasil dihapus');
+          await loadAbsensiData();
+          closeDeleteModal();
+          renderRekamanPage();
+        } else {
+          showToast(result.message || 'Gagal menghapus data');
+        }
+      } catch (error) {
+        showToast('Gagal terhubung ke server');
+      }
+    }
+
+    function downloadFoto(base64, namaGuru) {
+      const link = document.createElement('a');
+      link.href = base64;
+      link.download = `foto_${namaGuru}_${Date.now()}.jpg`;
+      link.click();
+    }
+
+    function showToast(message) {
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = message;
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3000);
+    }
+
+    window.goToHome = goToHome;
+    window.goToDaftarGuru = goToDaftarGuru;
+    window.goToRekaman = goToRekaman;
+    window.refreshData = refreshData;
+    window.selectGuru = selectGuru;
+    window.setTipeAbsen = setTipeAbsen;
+    window.setKeterangan = setKeterangan;
+    window.startCamera = startCamera;
+    window.capturePhoto = capturePhoto;
+    window.retakePhoto = retakePhoto;
+    window.kirimAbsensi = kirimAbsensi;
+    window.showDeleteConfirm = showDeleteConfirm;
+    window.closeDeleteModal = closeDeleteModal;
+    window.confirmDelete = confirmDelete;
+    window.downloadFoto = downloadFoto;
+
+    loadAbsensiData();
+    renderHomePage();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'99ca0de2e059fd3d',t:'MTc2MjgyNDk0MC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
